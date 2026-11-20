@@ -14,18 +14,39 @@ app.set("trust proxy", true);
 
 const server = createServer(app);
 
-const allowedOrigin =
-  !process.env.CLIENT_URL || process.env.CLIENT_URL === "*"
-    ? "*"
-    : process.env.CLIENT_URL.split(",").map((o) => o.trim());
+// ---------------------------------------------------------------
+// CORS
+// CLIENT_URL = comma separated list of frontend origins, e.g.
+//   https://perfume-shop-frontend-five.vercel.app,https://mydomain.com
+// A trailing slash or different letter case is ignored.
+// ---------------------------------------------------------------
+const normalize = (url) => String(url || "").trim().replace(/\/+$/, "").toLowerCase();
 
-app.use(
-  cors({
-    credentials: allowedOrigin !== "*",
-    origin: allowedOrigin,
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-  })
-);
+const allowAll = !process.env.CLIENT_URL || process.env.CLIENT_URL.trim() === "*";
+
+const allowedOrigins = new Set([
+  ...(allowAll ? [] : process.env.CLIENT_URL.split(",").map(normalize).filter(Boolean)),
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+]);
+
+const corsOptions = {
+  origin(origin, callback) {
+    // no Origin header = server to server / curl / health checks
+    if (!origin || allowAll || allowedOrigins.has(normalize(origin))) {
+      return callback(null, true);
+    }
+    console.warn(`CORS blocked origin: ${origin}`);
+    return callback(null, false);
+  },
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+  optionsSuccessStatus: 204,
+};
+
+app.use(cors(corsOptions));
+app.options(/.*/, cors(corsOptions)); // answer every preflight request
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
